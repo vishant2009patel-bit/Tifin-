@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14162b">
+<title>Bazaar Flipper</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#14162b;--card:#1d2040;--line:#2e3260;--tx:#ece6d3;--mut:#9a9cc0;--gold:#f0bf4c;--up:#52c7b8;--dn:#f07470;--warn:#f59f5b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 'Bricolage Grotesque',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:env(safe-area-inset-top) 12px calc(20px + env(safe-area-inset-bottom))}
+main{max-width:980px;margin:0 auto}
+h1{font-size:26px;font-weight:800;margin:16px 0 2px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+input,select,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px}
+input[type=search]{flex:1 1 150px}
+button{cursor:pointer;font-weight:600}button:active{background:var(--line)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.mayor{background:var(--card);border-left:4px solid var(--gold);border-radius:6px;padding:10px 12px;font-size:14px}
+.mayor b{color:var(--gold)}
+details{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}
+.set label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+.set .w{grid-column:1/-1}
+.chk{flex-direction:row!important;align-items:center;gap:8px!important;font-size:14px!important;color:var(--tx)!important}
+.chk input{min-height:0;width:18px;height:18px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;margin-top:10px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.hd{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.nm{font-weight:600;font-size:16px}
+.px{color:var(--mut);font-size:12px;text-align:right;white-space:nowrap}
+.big{font-size:30px;font-weight:800;color:var(--gold);line-height:1.1;align-self:center}
+.big small{display:block;font-size:11px;font-weight:400;color:var(--mut)}
+.m{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:13px}
+.m span{color:var(--mut)}.m b{font-weight:600;float:right}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.tag{grid-column:1/-1;font-size:12px;padding:5px 8px;border-radius:6px;margin-top:4px;background:#ffffff0d}
+.tag.live{border-left:3px solid var(--dn)}.tag.pre{border-left:3px solid var(--up)}.tag.post{border-left:3px solid var(--warn)}.tag.idle{border-left:3px solid var(--mut);color:var(--mut)}
+#msg{color:var(--mut);padding:20px 4px}
+.err{color:var(--dn)}
+@media(prefers-reduced-motion:no-preference){.c{transition:border-color .2s}.c:hover{border-color:var(--gold)}}
+</style></head><body><main>
+<h1>Bazaar Flipper</h1>
+<p class="sub" id="up">Loading prices…</p>
+<div class="mayor" id="mayor">Checking the mayor…</div>
+<div class="bar">
+<input type="search" id="q" placeholder="Search items" aria-label="Search items">
+<select id="sort" aria-label="Sort by">
+<option value="score">Best coins per hour</option><option value="prof">Profit per item</option><option value="mg">Margin %</option><option value="flow">Weekly volume</option><option value="imb">Buy/sell volume diff</option><option value="t1">1h price trend</option><option value="t24">24h price trend</option></select>
+<button id="rf">Refresh</button>
+</div>
+<details><summary>Filters and settings</summary><div class="set" id="set"></div></details>
+<div id="msg"></div>
+<div id="list"></div>
+</main>
+<script>
+const API='https://api.hypixel.net/v2/skyblock/bazaar',EL='https://api.hypixel.net/v2/resources/skyblock/election';
+const $=s=>document.querySelector(s);
+const ls={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+// Mayor-linked items. Edit these patterns to tune which items follow which mayor.
+const MI={
+diana:/GRIFFIN_FEATHER|ANCIENT_CLAW|CHIMERA|DAEDALUS/,
+aatrox:/REVENANT|TARANTULA_WEB|WOLF_TOOTH|NULL_SPHERE|HAMSTER_WHEEL|SPIDER_CATALYST|GOLDEN_TOOTH|TWILIGHT_ARROW|VOIDGLOOM|DERELICT|CATALYST|SCAVENGED/,
+cole:/MITHRIL|TITANIUM|ROUGH_|FLAWED_|FINE_|FLAWLESS_|GLACITE|TUNGSTEN|UMBER|HARD_STONE|_GEMSTONE/,
+finnegan:/MUTANT_|FERMENTO|CROPIE|SQUASH|HELIANTHUS|COMPOST|ENCHANTED_(WHEAT|CARROT|POTATO|PUMPKIN|MELON|SUGAR_CANE|CACTUS|COCOA|NETHER_STALK|RED_MUSHROOM|BROWN_MUSHROOM|HAY)/,
+marina:/SPONGE|PRISMARINE|MAGMA_FISH|LILY_PAD|SHARK|SQUID|DEEP_SEA|WATER_HYDRA|YETI|WHALE|SCUTE|FISH|CLAY/,
+foxy:/SUGAR|CANDY|CHOCOLATE|COCOA/,
+paul:/ESSENCE/
+};
+const DEF={tax:1.25,minMargin:2,maxMargin:100,minProfit:100,minFlow:20000,minPrice:200,basicCut:1000,share:10,refresh:60,cycle:true,proxy:''};
+const FIELDS=[['tax','Bazaar tax %'],['minMargin','Min margin %'],['maxMargin','Max margin % (trap cap)'],['minProfit','Min profit per item'],['minFlow','Min weekly volume (lower side)'],['minPrice','Min item price'],['basicCut','Hide non-enchanted under'],['share','Your share of volume %'],['refresh','Refresh every (sec)']];
+let S=Object.assign({},DEF,ls.get('bf_s',{}));
+let DATA=null,MAY={name:'?',act:[],lead:null,prev:[],min:null,ok:false},H=ls.get('bf_h',[]),timer;
+
+const fmt=n=>{const a=Math.abs(n);return a>=1e9?(n/1e9).toFixed(2)+'B':a>=1e6?(n/1e6).toFixed(2)+'M':a>=1e4?(n/1e3).toFixed(1)+'k':a>=100?Math.round(n).toLocaleString():n.toFixed(1)};
+const pc=n=>n==null?'—':`<span class="${n>=0?'up':'dn'}">${n>=0?'+':''}${n.toFixed(1)}%</span>`;
+const pretty=id=>id.toLowerCase().split('_').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+
+async function j(u){const r=await fetch(S.proxy?S.proxy+encodeURIComponent(u):u);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+
+function parseMayor(e){
+ if(!e||!e.mayor)return;
+ const m=e.mayor,act=[m.name,m.minister&&m.minister.name].filter(Boolean).map(x=>x.toLowerCase());
+ const c=(e.current&&e.current.candidates)||[];
+ const lead=c.length?[...c].sort((a,b)=>(b.votes||0)-(a.votes||0))[0].name.toLowerCase():null;
+ let st=ls.get('bf_may',{cur:null,prev:[]});const key=act.join('|');
+ if(st.cur!==key){st={cur:key,prev:st.cur?st.cur.split('|').filter(x=>!act.includes(x)):[]};ls.set('bf_may',st)}
+ MAY={name:m.name,min:m.minister&&m.minister.name,act,lead,prev:st.prev.filter(x=>!act.includes(x)),ok:true};
+}
+function cyc(id){
+ for(const k in MI)if(MI[k].test(id)){
+  const s=MAY.act.includes(k)?'live':MAY.lead===k?'pre':MAY.prev.includes(k)?'post':'idle';
+  return{s,k:cap(k)};
+ }
+ return null;
+}
+const TXT={live:k=>`${k} is in office: price is usually near its peak. Good to sell, risky to buy.`,pre:k=>`${k} leads the election: demand tends to climb before they take office. Buy early.`,post:k=>`${k} just left: prices usually drop after. Don't hold stock.`,idle:k=>`Linked to ${k} (not in office or leading).`};
+const MOD={pre:1.2,live:0.9,post:0.5,idle:1};
+
+function snap(){
+ const now=Date.now();if(H.length&&now-H[H.length-1].t<6e5)return;
+ const p={};
+ for(const id in DATA){const d=DATA[id],a=d.sell_summary[0],b=d.buy_summary[0],q=d.quick_status;
+  if(a&&b&&q.buyMovingWeek+q.sellMovingWeek>1e4){const mid=(a.pricePerUnit+b.pricePerUnit)/2;if(mid>=100)p[id]=Math.round(mid*10)/10}}
+ H.push({t:now,p});H=H.slice(-144);ls.set('bf_h',H);
+}
+function trend(id,mid,ms){
+ const lim=Date.now()-ms*0.9;let h=null;
+ for(let i=H.length-1;i>=0;i--)if(H[i].t<=lim){h=H[i];break}
+ return h&&h.p[id]?(mid/h.p[id]-1)*100:null;
+}
+
+function calc(){
+ const t=1-S.tax/100,q=$('#q').value.trim().toLowerCase(),rows=[];
+ for(const id in DATA){
+  const p=DATA[id],qs=p.quick_status,a=p.sell_summary[0],b=p.buy_summary[0];
+  if(!a||!b)continue;
+  const buy=a.pricePerUnit+0.1,sell=b.pricePerUnit-0.1,prof=sell*t-buy,mg=prof/buy*100;
+  const bw=qs.buyMovingWeek,sw=qs.sellMovingWeek,flow=Math.min(bw,sw);
+  const c=cyc(id);
+  if(buy<S.minPrice||prof<S.minProfit||mg<S.minMargin||mg>S.maxMargin||flow<S.minFlow)continue;
+  if(!c&&!id.includes('ENCHANT')&&buy<S.basicCut)continue;
+  const name=pretty(id);if(q&&!name.toLowerCase().includes(q))continue;
+  const cph=prof*(flow/168)*S.share/100,mid=(a.pricePerUnit+b.pricePerUnit)/2;
+  rows.push({id,name,buy,sell,prof,mg,bw,sw,flow,cph,c,imb:(bw-sw)/((bw+sw)||1)*100,
+   score:cph*(S.cycle&&c?MOD[c.s]:1),t1:trend(id,mid,36e5),t24:trend(id,mid,864e5)});
+ }
+ const k=$('#sort').value,key={score:'score',prof:'prof',mg:'mg',flow:'flow',imb:'imb',t1:'t1',t24:'t24'}[k];
+ rows.sort((x,y)=>(y[key]??-1e18)-(x[key]??-1e18));
+ return rows;
+}
+
+function render(){
+ if(!DATA)return;
+ const rows=calc(),sh=rows.slice(0,60);
+ $('#msg').textContent=rows.length?`${rows.length} flips pass your filters`+(rows.length>60?' (showing the top 60)':''):'Nothing passes your filters. Lower the minimum margin, profit or volume in Filters and settings.';
+ $('#list').innerHTML=sh.map(r=>`<div class="c"><div class="hd"><span class="nm">${r.name}</span><span class="px">${fmt(r.buy)} → ${fmt(r.sell)}</span></div>
+<div class="big">${fmt(r.cph)}<small>coins per hour</small></div>
+<div class="m"><span>Profit</span><b>${fmt(r.prof)}</b><span>Margin</span><b>${r.mg.toFixed(1)}%</b><span>Weekly vol</span><b>${fmt(r.flow)}</b><span>Buy/sell diff</span><b class="${r.imb>=0?'up':'dn'}">${r.imb>=0?'+':''}${r.imb.toFixed(0)}%</b><span>Trend 1h</span><b>${pc(r.t1)}</b><span>Trend 24h</span><b>${pc(r.t24)}</b></div>
+${r.c?`<div class="tag ${r.c.s}">${TXT[r.c.s](r.c.k)}</div>`:''}</div>`).join('');
+}
+
+function mayorBar(){
+ if(!MAY.ok){$('#mayor').textContent='Mayor info unavailable, cycle tags are off.';return}
+ $('#mayor').innerHTML=`Mayor <b>${MAY.name}</b>${MAY.min?`, minister <b>${MAY.min}</b>`:''}.`+(MAY.lead?` Election leader: <b>${cap(MAY.lead)}</b>.`:' No election open.')+(MAY.prev.length?` Last term: ${MAY.prev.map(cap).join(', ')}.`:'');
+}
+
+async function load(){
+ $('#rf').disabled=true;
+ try{
+  const [b,e]=await Promise.all([j(API),j(EL).catch(()=>null)]);
+  DATA=b.products;parseMayor(e);snap();mayorBar();render();
+  $('#up').textContent='Updated '+new Date().toLocaleTimeString()+' · '+Object.keys(DATA).length+' bazaar items scanned';
+ }catch(err){
+  $('#up').innerHTML='<span class="err">Could not load prices ('+err.message+').</span>';
+  if(!DATA)$('#msg').innerHTML='Check your connection. If your browser blocks the request (CORS), open Filters and settings and enter a CORS proxy prefix, for example <code>https://corsproxy.io/?url=</code>';
+ }
+ $('#rf').disabled=false;
+}
+function sched(){clearInterval(timer);if(S.refresh>=20)timer=setInterval(()=>{if(!document.hidden)load()},S.refresh*1000)}
+
+function build(){
+ $('#set').innerHTML=FIELDS.map(([k,l])=>`<label>${l}<input type="number" inputmode="decimal" step="any" data-k="${k}" value="${S[k]}"></label>`).join('')
+ +`<label class="chk w"><input type="checkbox" id="cy" ${S.cycle?'checked':''}> Adjust ranking for mayor cycles (+20% before, −10% during, −50% after)</label>`
+ +`<label class="w">CORS proxy prefix (only if prices fail to load)<input type="text" id="px" value="${S.proxy}" placeholder="https://corsproxy.io/?url="></label>`
+ +`<button class="w" id="rs">Reset to defaults</button>`;
+ $('#set').oninput=e=>{const k=e.target.dataset.k;if(k){const v=parseFloat(e.target.value);if(!isNaN(v)){S[k]=v;ls.set('bf_s',S);render();if(k==='refresh')sched()}}};
+ $('#cy').onchange=e=>{S.cycle=e.target.checked;ls.set('bf_s',S);render()};
+ $('#px').onchange=e=>{S.proxy=e.target.value.trim();ls.set('bf_s',S);load()};
+ $('#rs').onclick=()=>{S=Object.assign({},DEF);ls.set('bf_s',S);build();render();sched()};
+}
+$('#q').oninput=render;$('#sort').onchange=render;$('#rf').onclick=load;
+build();sched();load();
+</script></body></html>
